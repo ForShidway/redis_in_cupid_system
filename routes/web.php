@@ -37,6 +37,7 @@ Route::middleware(['auth'])->group(function () {
     // Benchmark
     Route::get('/benchmark', [BenchmarkController::class, 'index'])->name('benchmark');
     Route::post('/benchmark/run', [BenchmarkController::class, 'run'])->name('benchmark.run');
+    Route::post('/cache/flush', [BenchmarkController::class, 'flush'])->name('cache.flush');
 });
 
 require __DIR__ . '/auth.php';

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CouplePair;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class CouplePairController extends Controller
 {
@@ -22,14 +23,17 @@ class CouplePairController extends Controller
         return view('pairs.index', compact('pairs'));
     }
 
-    /** Detail satu pasangan */
+    /** Detail satu pasangan - cache 30 menit */
     public function show($id)
     {
-        $pair = CouplePair::where('pair_id', $id)->firstOrFail();
+        $pair = Cache::remember("cupid:pair:{$id}", 1800, function () use ($id) {
+            return CouplePair::where('pair_id', $id)->firstOrFail();
+        });
+
         return view('pairs.show', compact('pair'));
     }
 
-    /** Search & Filter */
+    /** Search & Filter - cache berdasarkan parameter selama 5 menit */
     public function search(Request $request)
     {
         $query = CouplePair::query();
@@ -65,16 +69,28 @@ class CouplePairController extends Controller
             $query->where('a_love_language', $request->love_language_a);
         }
 
-        $results = $query->orderByDesc('compatibility_score')
+        // Buat cache key unik dari parameter search
+        $params = $request->only([
+            'a_location','b_location','a_career_field','b_career_field',
+            'compatible','a_age_min','a_age_max','score_min','score_max',
+            'love_language_a','page'
+        ]);
+        $cacheKey = 'cupid:search:' . md5(serialize($params));
+
+        $results = Cache::remember($cacheKey, 300, function () use ($query) {
+            return $query->orderByDesc('compatibility_score')
                          ->paginate(50)
                          ->withQueryString();
+        });
 
-        // Opsi untuk dropdown
+        // Cache opsi dropdown selama 1 jam (data statis)
         $locations    = ['Urban', 'Suburban', 'Rural'];
-        $careerFields = CouplePair::select('a_career_field')
-                            ->distinct()->pluck('a_career_field')->sort()->values();
-        $loveLanguages = CouplePair::select('a_love_language')
-                            ->distinct()->pluck('a_love_language')->sort()->values();
+        $careerFields = Cache::remember('cupid:options:careers', 3600, fn() =>
+            CouplePair::select('a_career_field')->distinct()->pluck('a_career_field')->sort()->values()
+        );
+        $loveLanguages = Cache::remember('cupid:options:love_langs', 3600, fn() =>
+            CouplePair::select('a_love_language')->distinct()->pluck('a_love_language')->sort()->values()
+        );
 
         return view('pairs.search', compact(
             'results', 'locations', 'careerFields', 'loveLanguages'
